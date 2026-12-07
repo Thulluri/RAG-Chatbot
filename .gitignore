@@ -1,0 +1,8 @@
+.venv/
+.env
+__pycache__/
+.ipynb_checkpoints/
+/RAG Pipeline.ipynb
+data/*
+!data/.gitkeep
+storage/
