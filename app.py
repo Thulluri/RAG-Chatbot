@@ -10,7 +10,7 @@ from rag import PAGE_CITATION, RAG
 logger = logging.getLogger(__name__)
 
 st.set_page_config(
-    page_title="Gale Study Chat | Ashok Thulluri",
+    page_title="Chat With Ashok | Ashok Thulluri",
     page_icon="📘",
     layout="centered",
     initial_sidebar_state="expanded",
@@ -18,78 +18,59 @@ st.set_page_config(
 
 THEME_CSS = """
 <style>
-    .stApp {
-        background:
-            radial-gradient(ellipse at 88% 90%, #E8DEFF 0%, transparent 46%),
-            radial-gradient(ellipse at 10% 94%, #CBE5FF 0%, transparent 52%),
-            #EFF7FF;
-    }
-
-    [data-testid="stHeader"] {
-        background: transparent;
-    }
-
     [data-testid="stSidebar"] {
-        background: #F7FAFF;
-        border-right: 1px solid #DCE7FA;
+        border-right: 1px solid #DCE5E2;
+    }
+
+    [data-testid="stMainBlockContainer"] {
+        max-width: 800px;
+        padding-top: 2.5rem;
     }
 
     .gale-hero {
         text-align: center;
-        padding: clamp(2rem, 7vw, 4rem) 0.5rem 1.6rem;
+        padding: clamp(2rem, 8vh, 5rem) 0.5rem 1.5rem;
     }
 
     .gale-hero .gale-icon {
         display: grid;
         place-items: center;
-        width: 72px;
-        height: 72px;
-        margin: 0 auto 1.1rem;
-        border: 1px solid #D3DFFE;
-        border-radius: 24px;
-        background: linear-gradient(145deg, #FFFFFF, #E2E7FF);
-        box-shadow: 0 10px 24px rgba(60, 79, 160, 0.13);
-        font-size: 2rem;
+        width: 60px;
+        height: 60px;
+        margin: 0 auto 1rem;
+        border-radius: 18px;
+        background: #D9EEE7;
+        font-size: 1.7rem;
     }
 
     .gale-hero h1 {
-        color: #182B55;
-        font-size: clamp(2rem, 5vw, 3.2rem);
-        letter-spacing: -0.045em;
-        line-height: 1.12;
-        margin: 0 0 0.6rem;
+        font-size: clamp(1.9rem, 5vw, 2.75rem);
+        line-height: 1.15;
+        margin: 0 0 0.5rem;
         padding: 0;
     }
 
     .gale-hero p {
-        color: #384E72;
-        margin: 0;
+        color: #45615A;
+        margin: 0.35rem 0;
     }
 
     .gale-hero .gale-credit {
-        margin-top: 0.65rem;
-        color: #4546A5;
-        font-size: 0.9rem;
-        font-weight: 600;
+        font-size: 0.875rem;
     }
 
     [data-testid="stChatMessage"] {
-        background: #F9FBFF;
-        border: 1px solid #DEE8FA;
-        border-radius: 18px;
-        padding: 1rem;
-        margin-bottom: 0.55rem;
+        background: transparent;
+        border: 0;
+        padding: 0.7rem 0;
     }
+   
 </style>
 """
 
 st.markdown(THEME_CSS, unsafe_allow_html=True)
 
-STARTERS = {
-    "Asthma": "How does the encyclopedia define asthma?",
-    "Sleep apnea": "How does the encyclopedia describe sleep apnea?",
-    "Migraine": "What does the encyclopedia say about migraines?",
-}
+
 
 
 @st.cache_resource
@@ -104,6 +85,8 @@ def render_message(message: dict) -> None:
     with st.chat_message(role, avatar=avatar):
         if role == "user":
             st.text(message["text"])
+            if "image" in message:
+                st.image(message["image"], width=280)
         elif message.get("error"):
             st.error(message["text"])
         else:
@@ -166,28 +149,28 @@ if not messages:
         st.markdown(
             """
             <section class="gale-hero" aria-labelledby="gale-heading">
-                <div class="gale-icon" aria-hidden="true">📘</div>
-                <h1 id="gale-heading">What would you like to look up?</h1>
-                <p>Ask the Gale Medical Encyclopedia and see the pages behind each answer.</p>
-                <p class="gale-credit">Built by Ashok Thulluri</p>
+            <h1 id="gale-heading">Happy Tuesday</h1>
+            <p>What's on your mind today?</p>
             </section>
             """,
             unsafe_allow_html=True,
         )
 
-        columns = st.columns(len(STARTERS))
-        for column, (label, prompt) in zip(columns, STARTERS.items()):
-            if column.button(label, use_container_width=True):
-                selected_question = prompt
+     
 
 for message in messages:
     render_message(message)
 submission = st.chat_input(
-    "Type a question or use the microphone…",
+    "Type a question, attach a photo, or use the microphone…",
     max_chars=1000,
+    accept_file=True,
+    file_type=["jpg", "jpeg", "png"],
     accept_audio=True,
     audio_sample_rate=16000,
 )
+
+photo = submission.files[0] if submission is not None and submission.files else None
+
 
 # A starter button can also supply the question.
 question = selected_question or ""
@@ -220,13 +203,22 @@ if submission is not None:
 if question:
     welcome.empty()
     user_message = {"role": "user", "text": question}
+    if question or photo is not None:
+        welcome.empty()
+    user_message = {"role": "user", "text": question or "Uploaded a photo"}
+
+    if photo is not None:
+        user_message["image"] = photo.getvalue()
+
     messages.append(user_message)
     render_message(user_message)
 
     try:
         greeting = question.lower().rstrip("!?.").strip()
 
-        if greeting in {"hi", "hello", "hey"}:
+        if not question:
+            answer = "Photo uploaded. Type or record a question to continue."
+        elif greeting in {"hi", "hello", "hey"}:
             answer = "Hi! What would you like to look up in the Gale Medical Encyclopedia?"
         else:
             with st.spinner("Searching the encyclopedia…"):
