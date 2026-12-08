@@ -28,6 +28,9 @@ Follow these rules:
 7. Keep answers educational. Do not provide a personal diagnosis,
    medication dose, or treatment decision. Describe what the encyclopedia
    says without presenting it as current clinical guidance.
+8. If the supplied excerpts do not contain enough information to answer the question,
+   return exactly NOT_IN_PDF and nothing else. If the question asks for personal
+   medical guidance, return PERSONAL_GUIDANCE instead.
 """
 
 PAGE_CITATION = re.compile(r"\[PDF p\. (\d+)\]")
@@ -84,11 +87,36 @@ class RAG:
             for score, position in zip(scores[0], positions[0])
             if position >= 0
         ]
+    def general_answer(self, question: str) -> tuple[str, list[dict]]:
+        response = self.model.invoke(
+            [
+                (
+                    "system",
+                    "Answer clearly using your general knowledge. "
+                    "Say when you are uncertain. Do not invent PDF citations. "
+                    "For medical topics, give general educational information only. "
+                    "If the user describes personal symptoms or asks for a personal "
+                    "diagnosis, medication dose, or treatment decision, "
+                    "return exactly PERSONAL_GUIDANCE and nothing else.",
+                ),
+                ("human", question),
+            ]
+        )
+
+        answer = response.content
+        if not isinstance(answer, str) or not answer.strip():
+            return "I couldn't generate a general answer for this question.", []
+
+        answer = answer.strip()
+        if answer.rstrip(".").upper() == "PERSONAL_GUIDANCE":
+            return PERSONAL_GUIDANCE_REPLY, []
+
+        return f"**General answer · Groq**\n\n{answer}", []
 
     def answer(self, question: str, k: int = 5) -> tuple[str, list[dict]]:
         sources = self.retrieve(question, k)
         if not sources:
-            return MISSING_ANSWER, sources
+            return self.general_answer(question)
 
         context = "\n\n".join(
             f"[PDF p. {source['page']}]\n{source['text']}"
@@ -102,12 +130,22 @@ class RAG:
         )
 
         answer = response.content
-        if not isinstance(answer, str):
-            return MISSING_ANSWER, sources
+        if not isinstance(answer, str) or not answer.strip():
+            return self.general_answer(question)
+
+        answer = answer.strip()
+        status = answer.rstrip(".").upper()
+
+        if status == "PERSONAL_GUIDANCE":
+            return PERSONAL_GUIDANCE_REPLY, []
+
+        if status == "NOT_IN_PDF":
+            return self.general_answer(question)
 
         cited_pages = {int(page) for page in PAGE_CITATION.findall(answer)}
         source_pages = {source["page"] for source in sources}
-        if not cited_pages or not cited_pages.issubset(source_pages):
-            return MISSING_ANSWER, sources
 
-        return answer.strip(), sources
+        if not cited_pages or not cited_pages.issubset(source_pages):
+            return self.general_answer(question)
+
+        return answer, sources

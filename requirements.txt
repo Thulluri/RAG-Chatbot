@@ -7,5 +7,7 @@ numpy>=1.26,<3
 pypdf>=5,<7
 python-dotenv>=1,<2
 sentence-transformers>=3,<6
-streamlit>=1.40,<2
+#streamlit>=1.40,<2
+streamlit>=1.55,<2  # add microphone support for streamlit-webrtc
 langchain-groq
+

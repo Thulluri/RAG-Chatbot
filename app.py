@@ -4,7 +4,8 @@ import os
 import streamlit as st
 
 from config import INDEX_PATH
-from rag import RAG
+from groq import Groq
+from rag import PAGE_CITATION, RAG
 
 logger = logging.getLogger(__name__)
 
@@ -103,23 +104,11 @@ def render_message(message: dict) -> None:
     with st.chat_message(role, avatar=avatar):
         if role == "user":
             st.text(message["text"])
-            return
-
-        if message.get("error"):
+        elif message.get("error"):
             st.error(message["text"])
-            return
-
-        st.markdown(message["text"])
-
-        sources = message.get("sources", [])
-        if sources:
-            pages = sorted({source["page"] for source in sources})
-            page_list = ", ".join(str(page) for page in pages)
-
-            with st.expander(f"PDF sources · pages {page_list}"):
-                for source in sources:
-                    st.markdown(f"**PDF page {source['page']}**")
-                    st.write(source["text"])
+        else:
+            answer = PAGE_CITATION.sub("", message["text"]).strip()
+            st.markdown(answer)
 
 
 messages = st.session_state.setdefault("messages", [])
@@ -193,9 +182,40 @@ if not messages:
 
 for message in messages:
     render_message(message)
+submission = st.chat_input(
+    "Type a question or use the microphone…",
+    max_chars=1000,
+    accept_audio=True,
+    audio_sample_rate=16000,
+)
 
-typed_question = st.chat_input("Ask a question about the encyclopedia…", max_chars=1000)
-question = (typed_question or selected_question or "").strip()
+# A starter button can also supply the question.
+question = selected_question or ""
+
+if submission is not None:
+    question = submission.text.strip()
+
+    # Transcribe the recording when the user submits audio only.
+    if not question and submission.audio is not None:
+        try:
+            with st.spinner("Turning your recording into text…"):
+                client = Groq(timeout=30.0)
+                transcript = client.audio.transcriptions.create(
+                    model="whisper-large-v3-turbo",
+                    file=("question.wav", submission.audio.getvalue(), "audio/wav"),
+                    response_format="json",
+                )
+                question = transcript.text.strip()
+
+            if not question:
+                st.warning("No speech was detected. Try recording again.")
+            elif len(question) > 1000:
+                st.warning("Your question is too long. Try a shorter recording.")
+                question = ""
+
+        except Exception as exc:
+            logger.warning("Voice transcription failed: %s", type(exc).__name__)
+            st.error("Could not transcribe your recording. Try again or type your question.")
 
 if question:
     welcome.empty()
@@ -204,10 +224,16 @@ if question:
     render_message(user_message)
 
     try:
-        with st.spinner("Searching the encyclopedia…"):
-            answer, sources = pipeline.answer(question)
+        greeting = question.lower().rstrip("!?.").strip()
 
-        reply = {"role": "assistant", "text": answer, "sources": sources}
+        if greeting in {"hi", "hello", "hey"}:
+            answer = "Hi! What would you like to look up in the Gale Medical Encyclopedia?"
+        else:
+            with st.spinner("Searching the encyclopedia…"):
+                answer, _ = pipeline.answer(question)
+
+        reply = {"role": "assistant", "text": answer}
+
     except Exception as exc:
         logger.error("Question failed with %s", type(exc).__name__)
         status = getattr(exc, "status_code", None)
